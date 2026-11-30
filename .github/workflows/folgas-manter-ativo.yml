@@ -6,7 +6,11 @@ name: Folgas - manter banco ativo
 on:
   schedule:
     - cron: "23 */3 * * *"
+    - cron: "41 6 1 * *"      # dia 1 de cada mês: registra a visita no repositório (o GitHub desliga rotinas de repositório público parado há 60 dias)
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   ping:
@@ -37,3 +41,18 @@ jobs:
           codigo=$(curl -s -o /dev/null -w "%{http_code}" https://folgas-lojas-artflex.netlify.app/)
           echo "site: HTTP $codigo"
           [ "$codigo" = "200" ] || { echo "::error::Site das folgas fora do ar (HTTP $codigo)"; exit 1; }
+
+  renovar:
+    if: github.event.schedule == '41 6 1 * *' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Registrar a visita do mês
+        run: |
+          date -u '+%Y-%m-%d %H:%M UTC' > ultima-visita.txt
+          git config user.name "folgas-vigia"
+          git config user.email "folgas-vigia@users.noreply.github.com"
+          git add ultima-visita.txt
+          git commit -m "Visita mensal da vigia" || echo "sem mudança"
+          git push
