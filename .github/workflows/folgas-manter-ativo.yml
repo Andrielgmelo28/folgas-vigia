@@ -1,0 +1,39 @@
+# Mantém o banco das folgas acordado: o Supabase grátis pausa o projeto com poucas consultas na semana.
+# A cada 3 horas grava a hora da visita (função manter_ativo, ver lojas/folgas/manter-ativo.sql) e lê as tabelas.
+# Se falhar, o GitHub manda e-mail ao dono do repositório.
+name: Folgas - manter banco ativo
+
+on:
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SB_URL: https://fsboxyfghkepoxfavrze.supabase.co
+      SB_KEY: sb_publishable_YZip2nyJPTldWFiIVMGX7w_us886AsW
+    steps:
+      - name: Gravar e ler o banco
+        run: |
+          for tentativa in 1 2 3; do
+            codigo=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$SB_URL/rest/v1/rpc/manter_ativo" -H "apikey: $SB_KEY" -H "Content-Type: application/json" -d '{}') || codigo=000
+            echo "tentativa $tentativa: manter_ativo HTTP $codigo"
+            if [ "$codigo" = "200" ]; then
+              for tabela in funcionarios dias; do
+                c=$(curl -s -o /dev/null -w "%{http_code}" "$SB_URL/rest/v1/$tabela?select=id&limit=50" -H "apikey: $SB_KEY")
+                echo "leitura $tabela: HTTP $c"
+              done
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::Banco das folgas fora do ar (HTTP $codigo). Provavelmente pausado: reativar em https://supabase.com/dashboard/project/fsboxyfghkepoxfavrze"
+          exit 1
+      - name: Site no ar
+        run: |
+          codigo=$(curl -s -o /dev/null -w "%{http_code}" https://folgas-lojas-artflex.netlify.app/)
+          echo "site: HTTP $codigo"
+          [ "$codigo" = "200" ] || { echo "::error::Site das folgas fora do ar (HTTP $codigo)"; exit 1; }
